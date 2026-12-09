@@ -100,8 +100,8 @@ def load_settings(env: Mapping[str, str] | None = None, *, use_dotenv: bool = Tr
 
     problems: list[str] = []
     classifier = (_optional(env, "CLASSIFIER") or "").lower() or None
-    if classifier not in (None, "keywords", "ollama", "gemini"):
-        problems.append(f"CLASSIFIER must be 'keywords', 'ollama' or 'gemini', got {classifier!r}")
+    if classifier not in (None, "keywords", "ollama", "gemini", "mistral"):
+        problems.append(f"CLASSIFIER must be 'mistral', 'gemini', 'ollama' or 'keywords', got {classifier!r}")
 
     poll_seconds = _positive_int(env, "POLL_SECONDS", 60, problems)
     batch_size = _positive_int(env, "BATCH_SIZE", 25, problems)

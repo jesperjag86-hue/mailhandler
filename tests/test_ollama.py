@@ -69,9 +69,12 @@ def test_prompt_mentions_languages_and_topics() -> None:
 
 def test_factory() -> None:
     from hyperparams import ClassifyParams, RouterConfig
-    from mail_router.classifiers.gemini import GeminiClassifier
+    from mail_router.classifiers.llm import LLMClassifier
 
-    assert isinstance(build_classifier(Settings()), GeminiClassifier)  # hyperparams default
+    default = build_classifier(Settings())  # hyperparams default
+    assert isinstance(default, LLMClassifier) and default.provider == "mistral"
+    gemini = build_classifier(Settings(classifier="gemini"))
+    assert isinstance(gemini, LLMClassifier) and gemini.model == "gemini-3.5-flash-lite"
     assert isinstance(build_classifier(Settings(classifier="keywords")), KeywordClassifier)
     assert isinstance(build_classifier(Settings(classifier="ollama")), OllamaClassifier)
     config = RouterConfig(classify=ClassifyParams(provider="keywords"))

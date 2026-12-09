@@ -102,7 +102,8 @@ def _cmd_evaluate(settings: Settings, folder: Path | None) -> int:
             expected[path.name] = str(topic)
     classifier = _file_classifier(settings, files)
     right = 0
-    print(f"Classifier: {provider_name(settings, CONFIG)} ({CONFIG.classify.model})")
+    provider = provider_name(settings, CONFIG)
+    print(f"Classifier: {provider} ({CONFIG.classify.model_for(provider) or 'rules'})")
     for name, path in files.items():
         message = replace(message_from_file(path), has_attachments=True)
         got = classifier.classify(message).value

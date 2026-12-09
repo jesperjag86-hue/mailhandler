@@ -1,6 +1,6 @@
 # Mail router
 
-A small Python service that watches an Outlook mailbox, sorts each mail into a topic with Gemini (reading the PDF attachments with LiteParse), hands it to the right Horizon AI app, and files it in a topic folder.
+A small Python service that watches an Outlook mailbox, sorts each mail into a topic with a language model, Mistral by default (reading the PDF attachments with LiteParse), hands it to the right Horizon AI app, and files it in a topic folder.
 
 It reads Outlook style `.eml` files from a folder (`LOCAL_MAILBOX_DIR`). No Microsoft account needed; the `samples` command makes test mails.
 
@@ -18,8 +18,8 @@ Categories you set yourself are always kept.
 ## Quick start
 
 ```bash
-pip install -e ".[ai,dev]"       # ai adds Gemini and LiteParse
-cp .env.example .env             # set GEMINI_API_KEY (free key from Google AI Studio)
+pip install -e ".[ai,dev]"       # ai adds the Gemini SDK and LiteParse (Mistral needs no SDK)
+cp .env.example .env             # set MISTRAL_API_KEY (free key from console.mistral.ai)
 python -m mail_router samples    # 12 Outlook style mails with PDFs in data/mailbox/Inbox
 python -m mail_router evaluate   # classify them and show the accuracy, nothing is moved
 python -m mail_router once       # process them: categories, flags, folders, Horizon
@@ -34,19 +34,25 @@ All tuning lives in `hyperparams.py` in the project root, one frozen class per s
 | Class | Controls |
 |---|---|
 | `ParseParams` | LiteParse: OCR on or off, OCR languages, pages per PDF, DPI, how much PDF text reaches the model |
-| `ClassifyParams` | provider (`gemini`, `ollama`, `keywords`), Gemini model, system prompt, prompt template, temperature, minimum confidence, fallback |
+| `ClassifyParams` | provider (`mistral`, `gemini`, `ollama`, `keywords`), the model for each, system prompt, prompt template, temperature, minimum confidence, fallback |
 | `RunSettings` | requests per minute per model (stay under the free tier), retries |
 
-How a mail is classified with Gemini:
+How a mail is classified with a language model (Mistral or Gemini):
 
 1. Every PDF attachment is turned into text by LiteParse, locally and for free. Only the first pages are read.
-2. Gemini gets sender, recipient, subject, body, the attachment names and the parsed PDF text, and returns a topic, a confidence and a reason.
+2. The model gets sender, recipient, subject, body, the attachment names and the parsed PDF text, and returns a topic, a confidence and a reason.
 3. Below `min_confidence` the mail becomes Other, so a person routes it (the Horizon plan says never guess).
-4. If Gemini cannot be reached or answers nonsense, `fallback` decides: the keyword rules, or Other.
+4. If the model cannot be reached or answers nonsense, `fallback` decides: the keyword rules, or Other.
 
 `CLASSIFIER` in `.env` overrides the provider for a quick switch, for example `CLASSIFIER=keywords python -m mail_router evaluate`.
 
-On Gemini's free tier, Google may use prompts and replies to improve its products. Use the free tier only for test mails like the samples, and a paid key for real customer mail.
+### Mistral (the default)
+
+`provider = "mistral"` uses `mistral_model`, by default `ministral-3b-latest`, Mistral's smallest model. Get a free key on [console.mistral.ai](https://console.mistral.ai) (the Experiment plan: no card, a verified phone number) and put it in `.env` as `MISTRAL_API_KEY`. The router calls the chat completions API over plain HTTP with structured output, so the reply always has the topic JSON. Rate limits are low on the free plan: set the requests per minute for your key in `RunSettings.llm_requests_per_minute`; 429 replies are retried with growing waits. For better accuracy, try `ministral-8b-latest` or `mistral-small-latest`.
+
+To go back to Gemini, set `provider = "gemini"` (model in `gemini_model`, key in `GEMINI_API_KEY`).
+
+On both free tiers the provider may use prompts and replies to improve its models (Mistral lets you opt out in the console). Use free keys only for test mails like the samples, and a paid key for real customer mail.
 
 ## Working with Horizon
 
@@ -96,7 +102,7 @@ python -m mail_router classify sample.eml
 Horizon runs the router as its `mailhandler` container: `make up` or `make dev` in the Horizon project builds this folder (`MAILHANDLER_PROJECT_DIR` in `horizon/deploy/docker/.env`, default `../mailhandler`) and starts it next to the apps. The container:
 
 1. mounts this folder's `data` as its mailbox, so a mail dropped into `data/mailbox/Inbox` is routed within `MAIL_POLL_SECONDS` (10 by default),
-2. reads `GEMINI_API_KEY`, `CLASSIFIER` and the other keys from this folder's `.env`,
+2. reads `MISTRAL_API_KEY`, `GEMINI_API_KEY`, `CLASSIFIER` and the other keys from this folder's `.env`,
 3. gets the Horizon address, the `MAIL` key, `INBOX_TOKEN` and the app inboxes from Horizon, which win over `.env`.
 
 In demo mode it also answers Horizon's demo bar on port 8004 (`HTTP_PORT`). **Reset demo** empties the mailbox; then the mails in `data/demo_mails` arrive in the Inbox again one at a time, each as a new mail, one every `DEMO_ARRIVAL_SECONDS`. Each mail shows in Horizon's Mailbox column as soon as it arrives, waits there at least `PICKUP_SECONDS`, and stays in Processing at least `PROCESSING_SECONDS`, one mail at a time, so the board shows them going through. **New task now** puts one random demo mail in the Inbox, and **Pause** stops picking up mail after the current one. Put the mails you want to show in `data/demo_mails`.

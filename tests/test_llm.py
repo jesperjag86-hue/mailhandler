@@ -5,13 +5,12 @@ import pytest
 
 from fakes import FakeMailbox, make_message
 from hyperparams import ClassifyParams, ParseParams, RunSettings
-from mail_router.classifiers.gemini import (
+from mail_router.classifiers.gemini import gemini_generate, gemma_prompt
+from mail_router.classifiers.llm import (
     SCHEMA,
     ClassifyError,
-    GeminiClassifier,
+    LLMClassifier,
     RateLimiter,
-    gemini_generate,
-    gemma_prompt,
     json_text,
     parse_reply,
 )
@@ -57,11 +56,11 @@ def reply(topic: str, confidence: float = 0.9, reason: str = "looks like it") ->
 
 
 def make(model: FakeModel, parser: FakeParser | None = None, mailbox: FakeMailbox | None = None,
-         **params: Any) -> GeminiClassifier:
+         provider: str = "gemini", **params: Any) -> LLMClassifier:
     box = mailbox or FakeMailbox()
-    return GeminiClassifier(
+    return LLMClassifier(
         ClassifyParams(**params), ParseParams(max_chars_per_pdf=20), RunSettings(), parser or FakeParser(),
-        box.fetch_attachments, generate=model, limiter=NoWait(),
+        box.fetch_attachments, provider=provider, generate=model, limiter=NoWait(),
     )
 
 
@@ -182,3 +181,21 @@ def test_rate_limiter_spaces_calls() -> None:
     assert waits and 0.9 < waits[0] <= 1.0
     RateLimiter(RunSettings(llm_default_requests_per_minute=0), sleep=waits.append).acquire("other")
     assert len(waits) == 1
+
+
+def test_provider_picks_its_model() -> None:
+    model = FakeModel(reply("Invoice"))
+    make(model, provider="mistral").classify(make_message("m1", "Hi"))
+    assert model.calls[0]["model"] == "ministral-3b-latest"
+    model = FakeModel(reply("Invoice"))
+    make(model, provider="mistral", mistral_model="mistral-small-latest").classify(make_message("m1", "Hi"))
+    assert model.calls[0]["model"] == "mistral-small-latest"
+
+
+def test_missing_mistral_key_falls_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MISTRAL_API_KEY", raising=False)
+    box = FakeMailbox()
+    classifier = LLMClassifier(ClassifyParams(), ParseParams(), RunSettings(), FakeParser(), box.fetch_attachments,
+                               provider="mistral", limiter=NoWait())
+    assert classifier.classify(make_message("m1", "Faktura 12")) is Topic.INVOICE
+    assert classifier.last is not None and classifier.last.source == "fallback"

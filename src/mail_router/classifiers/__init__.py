@@ -29,28 +29,29 @@ def build_classifier(
 ) -> Classifier:
     """Return the classifier for the chosen provider.
 
-    attachments reads a message's attachments; Gemini needs it to read the PDFs.
+    attachments reads a message's attachments; the language models read the PDFs.
     """
-    from mail_router.classifiers.gemini import GeminiClassifier
     from mail_router.classifiers.keywords import KeywordClassifier
+    from mail_router.classifiers.llm import PROVIDERS, LLMClassifier
     from mail_router.classifiers.ollama import OllamaClassifier
     from mail_router.pdf import build_parser
 
     cfg = config or RouterConfig()
     provider = provider_name(settings, cfg)
     classifier: Classifier
-    if provider == "gemini":
-        classifier = GeminiClassifier(
+    if provider in PROVIDERS:
+        classifier = LLMClassifier(
             cfg.classify,
             cfg.parse,
             cfg.run,
             build_parser(cfg.parse),
             attachments or (lambda message: []),
+            provider=provider,
         )
     elif provider == "ollama":
         classifier = OllamaClassifier(settings.ollama_url, cfg.classify.ollama_model)
     elif provider == "keywords":
         classifier = KeywordClassifier()
     else:
-        raise ValueError(f"Unknown classifier {provider!r}: use 'gemini', 'ollama' or 'keywords'")
+        raise ValueError(f"Unknown classifier {provider!r}: use 'mistral', 'gemini', 'ollama' or 'keywords'")
     return classifier

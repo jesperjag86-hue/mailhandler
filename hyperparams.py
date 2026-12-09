@@ -1,10 +1,13 @@
 """Hyperparameters: one frozen class per step; the defaults are the values used.
 
-Parsing: LiteParse from LlamaIndex, local and free, no API key. Classification:
-Gemini (GEMINI_API_KEY in .env). With a key from a Google project without billing
-this runs on Gemini's free tier. Free tier prompts and responses may be used by
-Google to improve its products and read by human reviewers; Google says not to
-send confidential or personal data there. Use a paid key for real customer mail.
+Parsing: LiteParse from LlamaIndex, local and free, no API key. Classification: a
+language model, chosen by ClassifyParams.provider:
+  "mistral": Mistral's smallest model (MISTRAL_API_KEY in .env). The free Experiment
+    plan on console.mistral.ai needs no card; Mistral may train on free plan prompts
+    unless you opt out in the console.
+  "gemini": Gemini (GEMINI_API_KEY in .env). Without billing this is the free tier,
+    where Google may use prompts and replies and have them read by human reviewers.
+Free tiers are for test mail only; use a paid key for real customer mail.
 
 Edit the defaults here to tune the router. Secrets and addresses stay in .env.
 """
@@ -27,11 +30,15 @@ class ParseParams:
 
 @dataclass(frozen=True)
 class ClassifyParams:
-    provider: str = "gemini"  # "gemini", "ollama" or "keywords"; CLASSIFIER in .env overrides it
+    # "mistral", "gemini", "ollama" or "keywords"; CLASSIFIER in .env overrides it
+    provider: str = "mistral"
+    # Mistral's smallest and cheapest model (Ministral 3B), free on the Experiment
+    # plan. A step up: Ministral 8B or Mistral Small, see the model list in the console.
+    mistral_model: str = "ministral-3b-latest"
     # Free tier 15 RPM / 500 per day. Gemma models also work: their JSON is read
     # from the reply text instead of JSON mode.
-    model: str = "gemini-3.5-flash-lite"
-    ollama_model: str = "llama3.2"  # used when provider is "ollama"
+    gemini_model: str = "gemini-3.5-flash-lite"
+    ollama_model: str = "llama3.2"
     temperature: float = 0.0
     body_chars: int = 3000  # mail body sent to the model
     # Below this confidence the mail goes to Other, so a person routes it
@@ -69,13 +76,22 @@ Subject: {subject}
 {attachments}
 </attachments>"""  # {sender} {to} {subject} {body} {attachments} are filled in
 
+    def model_for(self, provider: str) -> str:
+        """The model used for a provider ("" for keywords)."""
+        return {"mistral": self.mistral_model, "gemini": self.gemini_model, "ollama": self.ollama_model}.get(
+            provider, ""
+        )
+
 
 @dataclass(frozen=True)
 class RunSettings:
-    # Requests per minute per model, at or below your free tier limits
-    # (Google AI Studio shows them under rate limits). One call per mail.
+    # Requests per minute per model, at or below your free tier limits (Mistral's
+    # console and Google AI Studio show them under Limits). One call per mail.
     llm_requests_per_minute: dict[str, float] = field(
         default_factory=lambda: {
+            "ministral-3b-latest": 30,
+            "ministral-8b-latest": 30,
+            "mistral-small-latest": 30,
             "gemini-3.5-flash-lite": 15,
             "gemini-3.1-flash-lite": 15,
             "gemma-4-31b-it": 10,
