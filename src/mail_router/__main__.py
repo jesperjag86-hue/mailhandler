@@ -1,6 +1,7 @@
 """Command line entry point: python -m mail_router <command>."""
 
 import argparse
+import os
 import logging
 import sys
 from collections.abc import Sequence
@@ -15,6 +16,7 @@ from hyperparams import RouterConfig
 from mail_router.apps import AppInboxes
 from mail_router.classifiers import Classifier, build_classifier, provider_name
 from mail_router.config import ConfigError, Settings, load_settings
+from mail_router.production import refuse_unsafe
 from mail_router.demo import DemoControls, start_http
 from mail_router.handlers import HANDLERS
 from mail_router.horizon import build_reporter
@@ -182,6 +184,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command == "evaluate":
             code = _cmd_evaluate(settings, args.folder)
         else:
+            if args.command in ("once", "run"):  # HORIZON_ENV=prod: refuse settings meant for tests
+                refuse_unsafe(os.environ, demo_mode=settings.demo_mode,
+                              services={provider_name(settings, CONFIG)}, local_mailbox=True)
             commands = {"once": _cmd_once, "run": _cmd_run, "samples": _cmd_samples}
             code = commands[args.command](settings)
     except ConfigError as exc:
